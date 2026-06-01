@@ -2,6 +2,12 @@
 
 All user-facing changes to Loomscope are noted here. v0.x history is highlights only — chronological detail in [`docs/devlog.md`](docs/devlog.md).
 
+## [Unreleased]
+
+### Fixes
+
+- **cc-hook bus could go silent under IPv6-first `localhost` resolution** — the backend bound only the single family named by `--bind` (default `127.0.0.1`, i.e. IPv4-only), while Vite's dev server binds `::1`. On hosts where CC's hook client resolves `localhost` → `::1` first, every `POST /api/cc-hook` hit a closed IPv4-only socket — a bare connection refusal (not even a `403`), so the entire PermissionRequest / PreToolUse / SessionStart bus went dark with no server-side trace. `resolveBindHosts()` (`src/server/index.ts`) now expands a loopback `--bind` to **both** `127.0.0.1` and `::1`, and `cli.ts` opens one listener per family with graceful degradation: a missing family (e.g. an IPv6-disabled box) is skipped with a warning as long as at least one bind succeeds; if all fail the process exits non-zero instead of pretending to boot. Explicit non-loopback binds (`0.0.0.0`, `::`, a specific NIC address) pass through unchanged — Mode B semantics are untouched.
+
 ## [2.0.0-rc.3] — 2026-05-13
 
 v2.1 Delta-SSE rewrite + v2.2 raw-record fast path land together. The combined effect on the dev's main 137 MB / 664-ChatNode session: end-to-end "CC terminal writes jsonl → DOM shows the change" went from ~6 s to ~100-200 ms.

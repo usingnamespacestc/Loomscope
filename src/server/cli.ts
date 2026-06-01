@@ -7,7 +7,9 @@ import * as path from "node:path";
 
 import { serve } from "@hono/node-server";
 
-import { createApp, parseArgs } from "@/server/index";
+import type { ServerType } from "@hono/node-server";
+
+import { createApp, parseArgs, resolveBindHosts } from "@/server/index";
 import {
   getCurrentSecret,
   getOrCreateSecret,
@@ -66,18 +68,63 @@ async function main(): Promise<void> {
     staticDir,
   });
 
-  serve({ fetch: app.fetch, port: cli.port, hostname: cli.bind }, (info) => {
-    console.log(
-      `[loomscope] backend listening at http://${info.address}:${info.port}  (rootDir=${cli.rootDir})`,
+  // Open one listener per resolved host. Loopback expands to IPv4 + IPv6 so
+  // hook delivery doesn't depend on how `localhost` happens to resolve; each
+  // bind may fail independently (e.g. no IPv6 stack) and we degrade as long
+  // as at least one comes up. See `resolveBindHosts` for the rationale.
+  const hosts = resolveBindHosts(cli.bind);
+  const results = await Promise.all(
+    hosts.map(
+      (hostname) =>
+        new Promise<{ hostname: string; server?: ServerType; error?: Error }>(
+          (resolve) => {
+            const server = serve(
+              { fetch: app.fetch, port: cli.port, hostname },
+              (info) => {
+                console.log(
+                  `[loomscope] backend listening at http://${info.address}:${info.port}  (rootDir=${cli.rootDir})`,
+                );
+                resolve({ hostname, server });
+              },
+            );
+            server.once("error", (error: Error) => {
+              resolve({ hostname, error });
+            });
+          },
+        ),
+    ),
+  );
+
+  const bound = results.filter((r) => r.server);
+  if (bound.length === 0) {
+    // Every family failed — nothing is listening. Surface the first error
+    // and exit non-zero rather than pretend we booted.
+    const first = results.find((r) => r.error)?.error;
+    console.error(
+      `[loomscope] failed to bind on any of ${hosts.join(", ")}:${cli.port} — ${first?.message ?? "unknown error"}`,
     );
-    if (staticDir) {
-      console.log(`[loomscope] serving frontend bundle from ${staticDir}`);
-    } else {
-      console.log(
-        `[loomscope] frontend bundle not found at ${candidate}; expecting Vite dev server (npm run dev:client)`,
+    process.exitCode = 1;
+    return;
+  }
+  for (const r of results) {
+    if (r.error) {
+      // Partial degradation: one family is down but we're still serving on
+      // the other. Warn so the operator knows reachability is single-stack.
+      console.warn(
+        `[loomscope] could not bind ${r.hostname}:${cli.port} (${r.error.message}); continuing on ${bound
+          .map((b) => b.hostname)
+          .join(", ")}`,
       );
     }
-  });
+  }
+
+  if (staticDir) {
+    console.log(`[loomscope] serving frontend bundle from ${staticDir}`);
+  } else {
+    console.log(
+      `[loomscope] frontend bundle not found at ${candidate}; expecting Vite dev server (npm run dev:client)`,
+    );
+  }
 }
 
 void main();
