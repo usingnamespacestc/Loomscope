@@ -25,6 +25,7 @@ import {
   type ValidateCwdResult,
 } from "@/api/newSession";
 import { ConfirmBanner } from "@/components/ConfirmBanner";
+import { loadSettings, MODELS } from "@/lib/composerSettings";
 import { useStore } from "@/store/index";
 
 interface Props {
@@ -57,6 +58,15 @@ export function NewSessionModal({ open, onClose, initialCwd }: Props) {
   const [stage, setStage] = useState<Stage>("form");
   const [error, setError] = useState<string | null>(null);
   const [pendingMkdir, setPendingMkdir] = useState<string | null>(null);
+  // v2.7: model for the initial spawn. Seeded from the persisted
+  // Composer settings so the New Session modal and the Composer agree
+  // on the default; the user can override it here for the first turn.
+  // effort/fastMode are NOT surfaced in the modal (kept simple) but
+  // carried through from the same persisted settings so a directly-
+  // spawned session matches what a Composer send would use.
+  // 中: 新建 session 首轮的模型,默认取 Composer 持久设置,可在此改;
+  // effort/fastMode 不在 modal 暴露,但沿用持久值保持一致。
+  const [model, setModel] = useState<string>(() => loadSettings().model);
 
   // Initial selection: explicit initialCwd > active session's cwd >
   // most-recent workspace. initialCwd wins because it's an explicit
@@ -170,9 +180,17 @@ export function NewSessionModal({ open, onClose, initialCwd }: Props) {
       onClose();
       return;
     }
+    // v2.7: carry model (user-chosen in the modal) + the persisted
+    // effort/fastMode so a directly-spawned session uses the same
+    // settings a Composer send would. See the `model` state comment.
+    // 中: 传 model(modal 选的)+ 持久 effort/fastMode,与 Composer 一致。
+    const persisted = loadSettings();
     const r = await postNewSession({
       text: prompt.trim(),
       cwd,
+      model,
+      effort: persisted.effort,
+      fastMode: persisted.fastMode,
     });
     if (!r.ok) {
       setError("error" in r ? r.error : "spawn failed");
@@ -321,6 +339,35 @@ export function NewSessionModal({ open, onClose, initialCwd }: Props) {
                 placeholder={t("new_session.prompt_placeholder")}
                 className="w-full resize-none rounded border border-gray-300 px-2 py-1 text-[12px] focus:border-blue-400 focus:outline-none"
               />
+            </section>
+
+            {/* v2.7: model picker for the initial spawn. Only matters
+                when the user types a prompt here (direct spawn); the
+                empty-prompt draft path picks the model in the Composer
+                instead. 中: 首轮模型选择;直接填 prompt 创建时生效,
+                空 prompt 走草稿在 Composer 里选。 */}
+            <section className="mb-4">
+              <h3 className="mb-1 text-xs font-semibold text-gray-700">
+                {t("new_session.section_model")}
+              </h3>
+              <div className="flex flex-wrap gap-1.5">
+                {MODELS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    data-testid={`new-session-model-${m.id}`}
+                    aria-pressed={model === m.id}
+                    onClick={() => setModel(m.id)}
+                    className={`rounded border px-2 py-1 text-[11.5px] font-medium ${
+                      model === m.id
+                        ? "border-blue-400 bg-blue-50 text-blue-800"
+                        : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
             </section>
 
             {error && (

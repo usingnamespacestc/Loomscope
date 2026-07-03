@@ -50,6 +50,13 @@ import {
 import { postInterrupt, postTurn } from "@/api/turns";
 import { ConfirmBanner } from "@/components/ConfirmBanner";
 import { DeferralBanner } from "@/components/drill/DeferralBanner";
+import {
+  EFFORT_LEVELS,
+  loadSettings,
+  MODELS,
+  SETTINGS_KEY,
+  type ComposerSettings,
+} from "@/lib/composerSettings";
 import { useStore } from "@/store/index";
 import { getInflight } from "@/store/sdkChannelSlice";
 import {
@@ -61,7 +68,6 @@ const MIN_HEIGHT = 96;
 const MAX_HEIGHT = 480;
 const DEFAULT_HEIGHT = 140;
 const HEIGHT_KEY = "loomscope:composer:height";
-const SETTINGS_KEY = "loomscope:composer:settings";
 
 // v1.5 R3 #180: built-in slash commands the SDK transit-confirms
 // pass through (`supportsNonInteractive: true` per CC source —
@@ -98,39 +104,9 @@ const SLASH_COMMANDS: SlashCommandSpec[] = [
   { name: "heapdump", takesArgs: false, sideEffect: true, needsConfirm: true },
 ];
 
-// Model list mirrors what Claude Code's `--model` flag accepts. Order
-// = canonical "newest first" so Opus 4.7 (latest) is the default
-// pick. v∞.1 may turn this into a server-fed list driven by the
-// installed CC binary's `--list-models` if/when SDK exposes it.
-// EN (2026-06-30): kept current with Anthropic's published lineup. The
-// label was previously rendered next to the settings trigger so an
-// outdated entry stuck out — see commit note + the change below that
-// drops the label render. Updates here still flow through settings
-// menu options, so picking a model in the popover works regardless of
-// whether we render the chip text.
-// 中: 与官方最新型号同步;label 不再渲染在右下角,但 settings 弹窗里
-// 仍按这个列表显示供切换。
-const MODELS = [
-  { id: "claude-opus-4-8", label: "Opus 4.8" },
-  { id: "claude-sonnet-4-6", label: "Sonnet 4.6" },
-  { id: "claude-haiku-4-5", label: "Haiku 4.5" },
-  { id: "claude-fable-5", label: "Fable 5" },
-] as const;
-
-const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
-type Effort = (typeof EFFORT_LEVELS)[number];
-
-interface ComposerSettings {
-  model: string;
-  effort: Effort;
-  fastMode: boolean;
-}
-
-const DEFAULT_SETTINGS: ComposerSettings = {
-  model: "claude-opus-4-8",
-  effort: "medium",
-  fastMode: false,
-};
+// v2.7: model list + settings shape extracted to @/lib/composerSettings
+// so the New Session modal shares the same models + persisted defaults.
+// 中: 模型列表 / 设置形状移到共享模块,新建 session modal 复用。
 
 interface Props {
   // Currently active session id. Required for the v∞.2 wiring —
@@ -1365,32 +1341,6 @@ function loadHeight(): number {
     return clamp(n, MIN_HEIGHT, MAX_HEIGHT);
   } catch {
     return DEFAULT_HEIGHT;
-  }
-}
-
-function loadSettings(): ComposerSettings {
-  try {
-    const v = window.localStorage.getItem(SETTINGS_KEY);
-    if (!v) return DEFAULT_SETTINGS;
-    const parsed = JSON.parse(v) as Partial<ComposerSettings>;
-    return {
-      model:
-        typeof parsed.model === "string" &&
-        MODELS.some((m) => m.id === parsed.model)
-          ? parsed.model
-          : DEFAULT_SETTINGS.model,
-      effort: (EFFORT_LEVELS as readonly string[]).includes(
-        parsed.effort as string,
-      )
-        ? (parsed.effort as Effort)
-        : DEFAULT_SETTINGS.effort,
-      fastMode:
-        typeof parsed.fastMode === "boolean"
-          ? parsed.fastMode
-          : DEFAULT_SETTINGS.fastMode,
-    };
-  } catch {
-    return DEFAULT_SETTINGS;
   }
 }
 
