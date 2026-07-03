@@ -92,4 +92,33 @@ describe("setSelected — #6b reveal folded target", () => {
     expect(cur.selectedNodeId).toBe("e");
     expect(cur.foldedCompactIds.has("d")).toBe(true); // unchanged
   });
+
+  // v2.7 uuid-sharing (selection path): when drilled into a sub-agent
+  // scope, setSelected's target belongs to the sub-agent ChatFlow and
+  // its id may COLLIDE with a top-level ChatNode. setSelected must NOT
+  // unfold/re-window the top-level chatFlow against that id.
+  // 中: 在 sub-agent scope 里 setSelected 不能对顶层 chatFlow 做
+  // unfold/window(nodeId 可能和顶层撞)。
+  it("does NOT touch top-level fold/window when in a sub-agent drill scope", () => {
+    useStore.setState((s) => {
+      const sessions = new Map(s.sessions);
+      sessions.set(SID, {
+        ...makeSessionState(),
+        chatFlow: flow(),
+        foldedCompactIds: new Set(["d"]), // d folded → a,b,c hidden
+        // drilled into a sub-agent: a subworkflow frame is present.
+        drillStack: [
+          { kind: "chatnode", chatNodeId: "e" },
+          { kind: "subworkflow", parentWorkNodeId: "wn-agent" },
+        ],
+      });
+      return { sessions, activeSessionId: SID };
+    });
+    // Selecting "b" (which top-level would unfold d to reveal) must be
+    // a pure selection here — no unfold of the top-level chatFlow.
+    useStore.getState().setSelected(SID, "b");
+    const cur = useStore.getState().sessions.get(SID)!;
+    expect(cur.selectedNodeId).toBe("b");
+    expect(cur.foldedCompactIds.has("d")).toBe(true); // untouched
+  });
 });
