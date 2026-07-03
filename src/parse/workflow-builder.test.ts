@@ -79,4 +79,52 @@ describe("buildWorkflow", () => {
     const llms = wf.nodes.filter((n) => n.kind === "llm_call");
     expect(llms).toHaveLength(1);
   });
+
+  // v2.7 regression: llm → tool → next-llm must stay connected. The
+  // follow-up round's parentUuid points at the TOOL_RESULT user record,
+  // which is not a WorkNode; without remapping to the tool_call node the
+  // continuation edge dangled and the next round rendered orphaned
+  // (reported as two sub-agent rounds looking "parallel / unconnected").
+  // 中: llm→工具→下一轮 llm 必须连着;continuation 边起点从 tool_result
+  // 记录 remap 到 tool_call 节点,否则下一轮孤立。
+  it("connects a follow-up round via the tool_call node (not a dangling tool_result uuid)", () => {
+    const round1 = {
+      type: "assistant",
+      uuid: "a1",
+      message: {
+        role: "assistant",
+        id: "m1",
+        content: [
+          { type: "text", text: "let me check" },
+          { type: "tool_use", id: "tu1", name: "Bash", input: { command: "ls" } },
+        ],
+      },
+    } as unknown as RawRecord;
+    const toolResult = {
+      type: "user",
+      uuid: "r1",
+      parentUuid: "a1",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "tu1", content: "ok" }],
+      },
+    } as unknown as RawRecord;
+    const round2 = {
+      type: "assistant",
+      uuid: "a2",
+      parentUuid: "r1", // ← points at the tool_result user record
+      message: { role: "assistant", id: "m2", content: [{ type: "text", text: "done" }] },
+    } as unknown as RawRecord;
+
+    const wf = buildWorkflow([round1, toolResult, round2]);
+    // spawn edge a1 → tu1, continuation edge tu1 → a2.
+    const cont = wf.edges.find((e) => e.kind === "continuation" && e.to === "a2");
+    expect(cont).toBeDefined();
+    // The critical assertion: source is the tool_call node id, NOT the
+    // tool_result record uuid "r1" (which would dangle).
+    expect(cont!.from).toBe("tu1");
+    expect(cont!.from).not.toBe("r1");
+    // And tu1 is a real node.
+    expect(wf.nodes.some((n) => n.id === "tu1")).toBe(true);
+  });
 });

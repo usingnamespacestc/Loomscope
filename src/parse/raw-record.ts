@@ -122,9 +122,26 @@ export function parseLine(line: string): RawRecord | null {
 }
 
 // True if this record carries a tool_result (record-level signal).
-// docs say `type=='user' && toolUseResult != null`.
 export function isToolResultRecord(r: RawRecord): boolean {
-  return r.type === "user" && r.toolUseResult != null;
+  if (r.type !== "user") return false;
+  // Legacy CC wrote a structured top-level `toolUseResult`; NEWER CC
+  // records carry ONLY the inner tool_result content block, with no
+  // top-level field (confirmed 2026-07 on sub-agent traces: 31/31
+  // tool_results had no `toolUseResult`). Accept either shape.
+  //
+  // Missing the newer form silently treated tool_results as ordinary
+  // user turns, which:
+  //   • orphaned continuation edges — llm → tool → next-llm broke, so a
+  //     follow-up round rendered disconnected (looked "parallel");
+  //   • made applyRawRecord optimistically render tool_results as chat
+  //     bubbles that flash then vanish (the "delta doesn't converge /
+  //     final reply never shows" report);
+  //   • let a tool_result be picked as a bucket's root user record.
+  // 中: 老版有顶层 toolUseResult,新版只有 content 里的 tool_result
+  // block(实测 31/31 无顶层字段)。两种都认;漏认会导致边悬空、
+  // tool_result 被乐观渲染成闪现气泡、以及被误选为 bucket 根记录。
+  if (r.toolUseResult != null) return true;
+  return extractToolResultBlock(r) != null;
 }
 
 // Extract the inner tool_result block from a user record's message.content.
