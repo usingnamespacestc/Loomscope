@@ -1517,8 +1517,28 @@ export const createSessionSlice: StateCreator<LoomscopeStore, [], [], SessionSli
     // a far jump slides the recent window out). No-op when the target is
     // already visible (the unfold chain is empty), so normal selection is
     // unchanged.
+    //
+    // ⚠ v2.7 (uuid 共享陷阱 — selection path): the fold/window machinery
+    // is a TOP-LEVEL chatFlow concern. When the user is drilled inside a
+    // sub-agent scope, `nodeId` belongs to the sub-agent ChatFlow, and
+    // CC reuses the spawning turn's promptId — so that id routinely
+    // COLLIDES with a top-level ChatNode. Running computeUnfoldChainTo /
+    // planWindow against `cur.chatFlow` (the top-level flow) here would
+    // unfold + re-window the WRONG (outer) node, corrupting the
+    // top-level view and feeding the looping-breadcrumb symptom. Gate
+    // the fold/window work behind "am I at top-level scope?" using the
+    // drill stack (position-based, per design-data-model.md — NOT an
+    // id-based scope check). resolveDrillView already does this for the
+    // view; setSelected was the漏网 lookup.
+    // 中: fold/window 是顶层 chatFlow 的事;在 sub-agent scope 里 nodeId
+    // 属于 sub-agent(CC 复用 spawn turn 的 promptId,id 常和顶层撞),
+    // 对顶层 chatFlow 做 unfold 会作用到错误的外层节点。用 drillStack
+    // 判 scope(position-based),只有顶层才跑 fold/window。
+    const inSubAgentScope = cur.drillStack.some(
+      (f) => f.kind === "subworkflow",
+    );
     let foldedCompactIds = cur.foldedCompactIds;
-    if (nodeId && cur.chatFlow) {
+    if (!inSubAgentScope && nodeId && cur.chatFlow) {
       const chain = computeUnfoldChainTo(cur.chatFlow, foldedCompactIds, nodeId);
       if (chain.length > 0) {
         const intent = new Set(foldedCompactIds);
@@ -2227,11 +2247,20 @@ export function resolveDrillView(state: SessionState): ResolvedDrillView | null 
       const cn = scopeChatFlow.chatNodes.find((c) => c.id === frame.chatNodeId);
       if (!cn) return null;
       chatNode = cn;
+      // v2.7: a sub-agent ChatNode routinely shares its id with the
+      // top-level ChatNode that spawned it (CC reuses the spawning
+      // turn's promptId). Without a marker the breadcrumb reads
+      // "ChatNode(X) / Agent / ChatNode(X)" and looks like an infinite
+      // loop. Prefix the sub-scope frame with ↳ so the depth is legible.
+      // 中: sub-agent ChatNode 常和外层同 id,breadcrumb 会显示两个相同
+      // "ChatNode(X)" 像死循环。给 sub-scope 帧加 ↳ 前缀,层级一目了然。
       labels.push({
         depth,
         kind: "chatnode",
-        label: `ChatNode (${cn.id.slice(0, 8)})`,
-        title: `ChatNode ${cn.id}`,
+        label: crossedSubWorkflow
+          ? `↳ ChatNode (${cn.id.slice(0, 8)})`
+          : `ChatNode (${cn.id.slice(0, 8)})`,
+        title: `ChatNode ${cn.id}${crossedSubWorkflow ? " (sub-agent scope)" : ""}`,
         isAutoCompact: false,
       });
       continue;
