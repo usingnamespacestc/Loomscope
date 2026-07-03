@@ -128,7 +128,8 @@
     "err_mkdir_failed": "mkdir failed: {{msg}}",
     "mkdir_confirm_title": "Directory doesn't exist — create it?",
     "mkdir_confirm_message": "{{path}}\n\nThis directory doesn't exist. Run mkdir -p and continue? Cancel to edit the path.",
-    "mkdir_confirm_button": "Create and continue"
+    "mkdir_confirm_button": "Create and continue",
+    "section_model": "Model"
   },
   "draft_panel": {
     "title": "Draft session",

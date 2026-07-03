@@ -128,7 +128,8 @@
     "err_mkdir_failed": "目录创建失败：{{msg}}",
     "mkdir_confirm_title": "目录不存在 — 是否创建？",
     "mkdir_confirm_message": "{{path}}\n\n该目录不存在。是否要 mkdir -p 创建后继续？取消则返回修改路径。",
-    "mkdir_confirm_button": "创建并继续"
+    "mkdir_confirm_button": "创建并继续",
+    "section_model": "模型"
   },
   "draft_panel": {
     "title": "草稿 Session",

@@ -165,6 +165,57 @@ describe("NewSessionModal", () => {
     markOptimisticSpy.mockRestore();
   });
 
+  it("v2.7: model picker — chosen model is sent in POST /api/sessions/new", async () => {
+    let newBody: Record<string, unknown> | null = null;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("/api/fs/validate-cwd")) {
+        return new Response(
+          JSON.stringify({ ok: true, path: "/tmp/proj-a" }),
+          { status: 200 },
+        );
+      }
+      if (u.includes("/api/sessions/new")) {
+        newBody = JSON.parse(String(init?.body ?? "{}"));
+        return new Response(
+          JSON.stringify({ sessionId: "22222222-2222-4000-8000-000000000bbb", itemId: "i-2" }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const setActiveSpy = vi
+      .spyOn(useStore.getState(), "setActiveSession")
+      .mockImplementation(() => {});
+    const markSpy = vi
+      .spyOn(useStore.getState(), "markTurnSubmittedOptimistic")
+      .mockImplementation(() => {});
+
+    render(<NewSessionModal open onClose={vi.fn()} />);
+    // Default model selected (opus-4-8 with an empty localStorage).
+    expect(
+      screen.getByTestId("new-session-model-claude-opus-4-8").getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByTestId("new-session-workspace-/tmp/proj-a"));
+    fireEvent.change(screen.getByTestId("new-session-prompt"), {
+      target: { value: "hi" },
+    });
+    // Pick Fable 5.
+    fireEvent.click(screen.getByTestId("new-session-model-claude-fable-5"));
+    expect(
+      screen.getByTestId("new-session-model-claude-fable-5").getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(screen.getByTestId("new-session-submit"));
+
+    await waitFor(() => expect(newBody).not.toBeNull());
+    expect(newBody).toMatchObject({ model: "claude-fable-5", cwd: "/tmp/proj-a" });
+
+    setActiveSpy.mockRestore();
+    markSpy.mockRestore();
+  });
+
   it("not_found cwd path → opens mkdir confirm; cancel returns to form without spawning", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).includes("/api/fs/validate-cwd")) {
