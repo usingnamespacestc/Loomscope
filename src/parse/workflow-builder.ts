@@ -359,15 +359,39 @@ export function buildWorkflow(
     }
   }
 
+  // v2.7 fix: a follow-up llm_call's parentUuid points at the TOOL_RESULT
+  // user record of the tool it's continuing from (see the header comment,
+  // lines 16-18). But a tool_result user record is NOT a WorkNode — only
+  // llm_call and tool_call are. So the continuation edge's `from` (below)
+  // dangled at that uuid and the follow-up round rendered ORPHANED
+  // (visible whenever a ChatNode / sub-agent does llm → tool → llm; the
+  // reported symptom was two sub-agent rounds looking "parallel /
+  // unconnected"). Reverse-index tool_result uuid → its tool_use id so we
+  // can remap the edge source onto the tool_call node (its id IS the
+  // tool_use id), reconnecting llm → tool → next-llm.
+  // 中: 后续 llm 的 parentUuid 指向它延续的那次工具的 tool_result 记录,
+  // 而 tool_result 不是 WorkNode → continuation 边起点悬空、下一轮孤立
+  // (任何 llm→工具→llm 都中断)。反查 tool_result uuid → tool_use id,
+  // 把边起点 remap 到 tool_call 节点,链路接回。
+  const resultUuidToToolUseId = new Map<string, string>();
+  for (const [tuId, resultRec] of ctx.toolUseToResult) {
+    if (resultRec.uuid) resultUuidToToolUseId.set(resultRec.uuid, tuId);
+  }
+
   for (const { group } of assistantGroups) {
     const llm = buildMergedLlmCall(group);
     nodes.push(llm);
     if (llm.parentUuid) {
       // continuation in: from prior step (tool_result user record or prior
       // assistant). Remap through merged-id index so any reference to a
-      // now-collapsed record points at its group's canonical id.
+      // now-collapsed record points at its group's canonical id; and
+      // (v2.7) if the parent is a tool_result user record, remap onto the
+      // tool_call node (= its tool_use id) so the edge lands on a real
+      // WorkNode instead of dangling.
       const remappedFrom =
-        recordUuidToMergedId.get(llm.parentUuid) ?? llm.parentUuid;
+        recordUuidToMergedId.get(llm.parentUuid) ??
+        resultUuidToToolUseId.get(llm.parentUuid) ??
+        llm.parentUuid;
       // Skip self-loops (would happen if a record's parent pointed at a
       // sibling within the same group — but llm.parentUuid is the FIRST
       // record's parent which by construction points outside the group,
