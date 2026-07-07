@@ -307,10 +307,25 @@ export function createApp(opts: AppOptions) {
           setCached(cacheKey, chatFlow);
           await processChatFlowDelta(sessionId, chatFlow);
         } catch (err) {
-          console.warn(
-            "[deltaEngine] main-jsonl change handler failed:",
-            err,
-          );
+          // A watched session jsonl can vanish mid-flight (session
+          // deleted / moved while chokidar had a change queued) → the
+          // peek/stat then throws ENOENT. That's a benign race, not a
+          // fault: there is nothing to delta for a file that no longer
+          // exists. Quiet it to debug; keep the loud warn for genuine
+          // handler failures so real bugs still stand out.
+          // 中: 被 watch 的 jsonl 中途被删是良性竞态，ENOENT 降噪到 debug，
+          // 其它才 warn，真正的 bug 仍然醒目。
+          if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+            console.debug(
+              "[deltaEngine] change handler skipped — session jsonl vanished mid-flight (benign):",
+              jsonlPath,
+            );
+          } else {
+            console.warn(
+              "[deltaEngine] main-jsonl change handler failed:",
+              err,
+            );
+          }
         }
       });
     });

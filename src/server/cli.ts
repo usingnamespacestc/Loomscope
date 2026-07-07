@@ -12,8 +12,15 @@ import {
   getCurrentSecret,
   getOrCreateSecret,
 } from "@/server/services/loomscopeSecret";
+import { installProcessSafetyNets } from "@/server/services/processSafetyNets";
 
 async function main(): Promise<void> {
+  // Install last-resort safety nets FIRST so any boot-time or runtime
+  // async failure is logged loudly and kept non-fatal, instead of
+  // silently killing this unsupervised (bare-node, no watchdog) prod
+  // process. See services/processSafetyNets for the rationale + tradeoff.
+  installProcessSafetyNets();
+
   // Drop the `node`/`tsx` and script paths — commander expects the user
   // arg list when called with `from: 'user'`.
   const cli = parseArgs(process.argv.slice(2));
