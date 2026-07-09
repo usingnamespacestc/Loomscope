@@ -570,6 +570,40 @@ export interface BuildChatFlowReuseHint {
   newRecords?: RawRecord[];
 }
 
+/**
+ * v2.8: mark ChatNodes off the main conversation spine. The spine is
+ * the ancestor chain (via parentChatNodeId) of the chronologically-last
+ * ChatNode — chatNodes are appended in jsonl order, so the tail is the
+ * newest. Every ChatNode NOT on that chain is a non-active branch: a
+ * background-task continuation, an abandoned speculative fork, or a
+ * non-active rewrite sibling. CC's parentUuid graph faithfully records
+ * these as peer child-ChatNodes, so without marking them the canvas
+ * renders them as sibling branches that "pop in" on the next full
+ * relayout (classically when the user sends a message, whose new turn
+ * becomes the second child of a turn a background task already
+ * branched). Rule confirmed with the user 2026-07-08: non-active
+ * branches ALL demote (incl. abandoned rewrite siblings).
+ *
+ * Mutates in place; authoritative overwrite (M2 may hand back reused
+ * cached ChatNode objects carrying a stale flag — same reasoning as the
+ * awaySummary reattach pass). The `!spine.has` guard also makes it
+ * cycle-safe against a malformed parentChatNodeId loop.
+ * 中: 标记非主线 ChatNode;主线=最新 ChatNode 的祖先链。见 ChatNode.offSpine。
+ */
+export function markOffSpineBranches(chatNodes: ChatNode[]): void {
+  if (chatNodes.length === 0) return;
+  const byId = new Map(chatNodes.map((c) => [c.id, c]));
+  const spine = new Set<string>();
+  let cursor: string | null = chatNodes[chatNodes.length - 1].id;
+  while (cursor && !spine.has(cursor)) {
+    spine.add(cursor);
+    cursor = byId.get(cursor)?.parentChatNodeId ?? null;
+  }
+  for (const cn of chatNodes) {
+    cn.offSpine = !spine.has(cn.id);
+  }
+}
+
 export function buildChatFlow(
   records: RawRecord[],
   mainJsonlPath: string,
@@ -994,6 +1028,11 @@ export function buildChatFlow(
       cn.meta = { ...cn.meta, awaySummary: next };
     }
   }
+
+  // Off-spine demotion (v2.8): mark non-active branches so the canvas
+  // folds them subordinately instead of rendering spurious peer
+  // branches. See markOffSpineBranches.
+  markOffSpineBranches(chatNodes);
 
   return {
     id: sessionId ?? "",

@@ -63,6 +63,11 @@ interface ChatNodeSignature {
   rootUserUuid: string;
   parentChatNodeId: string | null;
   isCompactSummary: boolean;
+  /** v2.8: off-main-spine marker. Flips when a newer turn re-roots the
+   *  active spine (background-task branch → fold). Tracked here so the
+   *  diff emits an update; the payload is carried by re-emitting the
+   *  full node (chatnode-added), not chatnode-summary-updated. */
+  offSpine: boolean;
   summarySig: string;
   /** v2.1 PR D3: full chatNodeSig string (for drift hash). Same
    *  string the client computes locally — matching hashes both
@@ -138,6 +143,7 @@ function signatureOf(cn: ChatNode): ChatNodeSignature {
     rootUserUuid: cn.rootUserUuid,
     parentChatNodeId: cn.parentChatNodeId,
     isCompactSummary: cn.isCompactSummary,
+    offSpine: cn.offSpine ?? false,
     summarySig: summarySig(cn),
     fullSig: chatNodeSig(cn),
   };
@@ -233,7 +239,18 @@ function computeDeltas(
       deltas.push({ type: "chatnode-added", seq, chatNode: cn });
       continue;
     }
-    if (prevSig.summarySig !== sig.summarySig) {
+    if (prevSig.offSpine !== sig.offSpine) {
+      // v2.8: off-spine flip — a newer turn became the active tail, so
+      // a branch that was on the spine (or vice versa) changed folding.
+      // The light `chatnode-summary-updated` carries only the summary,
+      // not offSpine, so re-emit the full node; the client's add-or-
+      // replace reducer for `chatnode-added` swaps it in place with the
+      // new flag. (Emitted regardless of whether the summary also moved
+      // — the full node carries the latest summary too.)
+      // 中: offSpine 翻转整节点重发,客户端 add-or-replace 换掉旧节点。
+      seq += 1;
+      deltas.push({ type: "chatnode-added", seq, chatNode: cn });
+    } else if (prevSig.summarySig !== sig.summarySig) {
       // EN: existing ChatNode whose user-visible state moved. Only
       // emit if summary is present — `summary` is technically
       // optional on the type but in practice always populated for

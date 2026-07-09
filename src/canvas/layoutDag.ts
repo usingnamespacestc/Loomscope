@@ -253,7 +253,11 @@ export function chatFlowLayoutSignature(
         "|" +
         (cn.compactMetadata?.preTokens ?? "") +
         "|" +
-        (cn.meta?.awaySummary?.content ? "1" : "0"),
+        (cn.meta?.awaySummary?.content ? "1" : "0") +
+        "|" +
+        // v2.8: fold-relevant — flips when a newer turn re-roots the
+        // spine; must invalidate the layout memo so the branch folds.
+        (cn.offSpine ? "1" : "0"),
     );
   }
   // Fold set: order-independent (sort) so set re-creation with the
@@ -347,7 +351,7 @@ export function refreshChatNodeContent(
 }
 
 export function layoutChatFlow(
-  chatFlow: ChatFlow,
+  rawChatFlow: ChatFlow,
   foldedCompactIds?: Set<string>,
 ): {
   nodes: LayoutRFNode[];
@@ -369,6 +373,21 @@ export function layoutChatFlow(
   } catch {
     /* ignore */
   }
+  // v2.8: drop off-spine ChatNodes up front so background-task /
+  // abandoned-fork branches fold subordinately instead of rendering as
+  // spurious peer branches. Their whole subtree is off-spine and never
+  // reconnects to the spine, so removing them (and their edges) is
+  // graph-consistent — a kept node's parentChatNodeId is always
+  // on-spine. Downstream passes (fold projection, setNode, edges,
+  // positioning) then simply never see them.
+  // 中: 布局前剔除 off-spine(整子树不回连主线,自洽);下游各 pass 自然
+  // 看不到它们。折叠态的从属"展示"样式另做(用户已确认此期先折叠)。
+  const chatFlow: ChatFlow = rawChatFlow.chatNodes.some((cn) => cn.offSpine)
+    ? {
+        ...rawChatFlow,
+        chatNodes: rawChatFlow.chatNodes.filter((cn) => !cn.offSpine),
+      }
+    : rawChatFlow;
   const projection = computeFoldProjection(
     chatFlow,
     foldedCompactIds ?? new Set(),
@@ -715,9 +734,10 @@ function parseSigBody(sig: string): { body: string[]; fold: string } | null {
 }
 
 function parseSigLine(line: string): SigLine | null {
-  // Format (chatFlowLayoutSignature): id|parent|cc|logical|preTokens|away
+  // Format (chatFlowLayoutSignature):
+  //   id|parent|cc|logical|preTokens|away|offSpine   (v2.8 added offSpine)
   const f = line.split("|");
-  if (f.length !== 6) return null;
+  if (f.length !== 7) return null;
   return { raw: line, id: f[0], parent: f[1], cc: f[2], away: f[5] };
 }
 
@@ -755,6 +775,12 @@ export function incrementalAppendLayout(
   foldedCompactIds: Set<string> | undefined,
 ): { nodes: LayoutRFNode[]; edges: RFEdge[] } | null {
   if (!prev) return null;
+  // v2.8: the full layout filters off-spine ChatNodes out; the cheap
+  // path doesn't model that, so if any exist (a fork happened) defer to
+  // the full layout for a byte-identical result. Pure linear appends
+  // never carry off-spine nodes, so the fast path still fires for the
+  // common case. 中: 有 off-spine(发生分叉)退回全量,保证与 full 一致。
+  if (chatFlow.chatNodes.some((cn) => cn.offSpine)) return null;
   // Any phantom node in prev → geometry isn't a simple chain; bail.
   for (const n of prev.result.nodes) {
     if (n.type !== "chatNode") return null;
