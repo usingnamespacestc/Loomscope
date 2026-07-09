@@ -84,7 +84,11 @@ import type { ChatFlow } from "@/data/types";
 // 中: v8 = ChatNode.systemEvent(v2.7 系统事件渲染)。不 bump 的话 v7
 // 旧缓存满足 schema 校验、跳过重新解析,旧 session 继续显示原始 XML
 // ——正是 v2.7 PR 漏 bump 造成的回归。改 ChatNode 形状必须同步 bump。
-const SCHEMA_VERSION = 8;
+// v9 (2026-07-08): ChatNode gained `offSpine` (off-main-spine branch
+// marker, buildChatFlow post-pass). Old cached ChatFlows lack it, so
+// bump to force re-parse — else stale-cached sessions never get the
+// flag and their background-task branches stay un-folded.
+const SCHEMA_VERSION = 9;
 
 interface DiskCacheEnvelope {
   schemaVersion: number;

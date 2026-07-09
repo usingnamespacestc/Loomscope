@@ -129,6 +129,34 @@ describe("chatFlowDeltaEngine — processFresh", () => {
     expect(deltasOf(captured)).toEqual(deltas);
   });
 
+  it("an offSpine flip re-emits the full node as chatnode-added", async () => {
+    // Same node id, only offSpine changes false→true (a newer turn
+    // re-rooted the spine, so a background-task branch became a fold).
+    // chatnode-summary-updated only carries the summary, so the engine
+    // must re-emit the whole node instead — the client's add-or-replace
+    // reducer swaps it in with the new flag.
+    const on = chatNode("a");
+    on.offSpine = false;
+    await processFresh(SID, chatFlow([on]));
+
+    const captured = captureSse(SID);
+    const off = chatNode("a");
+    off.offSpine = true;
+    const deltas = await processFresh(SID, chatFlow([off]));
+
+    const added = deltas.filter((d) => d.type === "chatnode-added");
+    expect(added.length).toBe(1);
+    expect(
+      (added[0] as Extract<ChatFlowDeltaEvent, { type: "chatnode-added" }>)
+        .chatNode.offSpine,
+    ).toBe(true);
+    // No summary change → no light summary-updated event.
+    expect(deltas.some((d) => d.type === "chatnode-summary-updated")).toBe(
+      false,
+    );
+    expect(deltasOf(captured)).toEqual(deltas);
+  });
+
   it("adding a new ChatNode emits chatnode-added + checkpoint", async () => {
     await processFresh(SID, chatFlow([chatNode("a")]));
     const captured = captureSse(SID);

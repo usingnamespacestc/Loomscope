@@ -64,6 +64,43 @@ function asPrev(cf: ChatFlow, folded?: Set<string>): PrevLayout {
   };
 }
 
+describe("off-spine folding (v2.8)", () => {
+  it("layoutChatFlow drops off-spine ChatNodes from the canvas", () => {
+    // c0 → c1 ; c1 forks into { bg (off-spine background branch), c2 } ;
+    // c2 is the active tail. The off-spine bg must not be laid out.
+    const cf = makeChatFlow([
+      makeChatNode({ id: "c0", parentChatNodeId: null }),
+      makeChatNode({ id: "c1", parentChatNodeId: "c0" }),
+      makeChatNode({ id: "bg", parentChatNodeId: "c1", offSpine: true }),
+      makeChatNode({ id: "c2", parentChatNodeId: "c1" }),
+    ]);
+    const { nodes, edges } = layoutChatFlow(cf, undefined);
+    const ids = nodes.map((n) => n.id);
+    expect(ids).not.toContain("bg");
+    expect(ids).toEqual(expect.arrayContaining(["c0", "c1", "c2"]));
+    // No dangling edge references the dropped node.
+    for (const e of edges) {
+      expect(e.source).not.toBe("bg");
+      expect(e.target).not.toBe("bg");
+    }
+  });
+
+  it("incrementalAppendLayout bails to null when an off-spine node exists", () => {
+    const prevCf = makeChatFlow(linearChain(2));
+    const prev: PrevLayout = {
+      sig: chatFlowLayoutSignature(prevCf, undefined),
+      result: layoutChatFlow(prevCf, undefined),
+    };
+    const newCf = makeChatFlow([
+      ...linearChain(2),
+      makeChatNode({ id: "bg", parentChatNodeId: "c1", offSpine: true }),
+      makeChatNode({ id: "c2", parentChatNodeId: "c1" }),
+    ]);
+    // Off-spine present → cheap path defers to the full layout.
+    expect(incrementalAppendLayout(prev, newCf, undefined)).toBeNull();
+  });
+});
+
 describe("incrementalAppendLayout — byte-equal to full relayout", () => {
   it("single tail append (linear chain) matches full layout exactly", () => {
     const base = linearChain(8);

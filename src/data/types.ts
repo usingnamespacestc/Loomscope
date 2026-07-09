@@ -482,6 +482,17 @@ export interface ChatNode extends NodeBase {
    * chrome. See SystemEventInfo. Mutually exclusive with slashCommand
    * (slash has its own kind). 中: 系统事件 turn,见 SystemEventInfo。 */
   systemEvent?: SystemEventInfo;
+  /** v2.8: off the main conversation spine. The "spine" is the ancestor
+   * chain of the chronologically-last ChatNode; any ChatNode not on it
+   * is a non-active branch — a background-task continuation, an
+   * abandoned speculative fork, or a non-active rewrite sibling that
+   * CC's parentUuid graph records but that isn't the live conversation.
+   * The canvas folds these subordinately instead of rendering spurious
+   * peer branches (which otherwise "pop in" on the next full relayout,
+   * e.g. when the user sends a message). Set by buildChatFlow's
+   * post-pass; absent (falsy) on the main line. 中: 非主线分叉,画布
+   * 从属折叠。见 buildChatFlow 的 spine 后处理。 */
+  offSpine?: boolean;
   /** v0.8: cross-session fork pointer. CC `/branch` writes this on
    * every record copied into the new fork session; parser hoists it to
    * the ChatNode (multiple records inside one ChatNode share the same
