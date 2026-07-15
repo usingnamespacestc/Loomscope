@@ -43,7 +43,7 @@ describe("getHookStatus", () => {
     expect(s.missing).toEqual([...HOOK_EVENTS_LIST]);
   });
 
-  it("classifies entries based on URL match (port-aware) — new schema", async () => {
+  it("classifies /api/cc-hook entries as ours port-agnostically — new schema", async () => {
     await fs.writeFile(
       settingsFile,
       JSON.stringify({
@@ -59,7 +59,9 @@ describe("getHookStatus", () => {
               ],
             },
           ],
-          // Different port → NOT ours
+          // Different port, but still an /api/cc-hook legacy entry →
+          // now recognised as ours (port-agnostic detection) so a
+          // patch can consolidate it into the command hook.
           PostToolUse: [
             {
               matcher: "",
@@ -71,7 +73,8 @@ describe("getHookStatus", () => {
               ],
             },
           ],
-          // Third-party hook on a Loomscope-tracked event
+          // Genuinely third-party hook on a Loomscope-tracked event
+          // (no /api/cc-hook, no marker) → NOT ours.
           PostCompact: [
             {
               matcher: "",
@@ -82,8 +85,8 @@ describe("getHookStatus", () => {
       }),
     );
     const s = await getHookStatus(PORT);
-    expect(s.configured).toEqual(["PreToolUse"]);
-    expect(s.missing).toContain("PostToolUse");
+    expect(s.configured.sort()).toEqual(["PostToolUse", "PreToolUse"]);
+    expect(s.missing).not.toContain("PostToolUse");
     expect(s.missing).toContain("PostCompact");
   });
 
@@ -126,7 +129,10 @@ describe("addLoomscopeHooks", () => {
     const parsed = JSON.parse(raw) as {
       hooks: Record<
         string,
-        Array<{ matcher: string; hooks: Array<{ type: string; url: string }> }>
+        Array<{
+          matcher: string;
+          hooks: Array<{ type: string; command?: string; url?: string }>;
+        }>
       >;
     };
     expect(Object.keys(parsed.hooks).sort()).toEqual([...HOOK_EVENTS_LIST].sort());
@@ -136,8 +142,8 @@ describe("addLoomscopeHooks", () => {
       expect(entries).toHaveLength(1);
       expect(entries[0].matcher).toBe("");
       expect(entries[0].hooks).toBeInstanceOf(Array);
-      expect(entries[0].hooks[0].type).toBe("http");
-      expect(entries[0].hooks[0].url).toContain(`event=${event}`);
+      expect(entries[0].hooks[0].type).toBe("command");
+      expect(entries[0].hooks[0].command).toContain(`hook.sh ${event}`);
     }
   });
 
@@ -186,7 +192,7 @@ describe("addLoomscopeHooks", () => {
     expect(thirdParty?.hooks[0].command).toBe("echo external");
     // Loomscope's new entry sits alongside.
     const ours = parsed.hooks.PreToolUse.find(
-      (e) => e.hooks[0].type === "http" && e.hooks[0].url?.includes("/api/cc-hook"),
+      (e) => e.hooks[0].type === "command" && e.hooks[0].command?.includes("hook.sh"),
     );
     expect(ours).toBeDefined();
   });
@@ -245,6 +251,49 @@ describe("addLoomscopeHooks", () => {
     expect(parsed.hooks.PostToolUse).toHaveLength(2);
     expect(parsed.hooks.PostToolUse.some((e) => e.command === "echo other")).toBe(true);
     expect(parsed.hooks.PostToolUse.some((e) => e.matcher === "")).toBe(true);
+  });
+
+  it("MIGRATION: replaces a legacy http fanout entry (old 5174 target) with the command hook, no duplicate", async () => {
+    // Pre-existing legacy hook pointing at the old always-on fanout
+    // target (port 5174). Detection is now port-agnostic, so add MUST
+    // recognise it as ours and REPLACE it with the graceful command
+    // hook — never leave the dead http url behind as a duplicate.
+    await fs.writeFile(
+      settingsFile,
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "",
+              hooks: [
+                {
+                  type: "http",
+                  url: "http://localhost:5174/api/cc-hook?event=PreToolUse",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    // Add on a DIFFERENT port to prove the replacement is port-agnostic.
+    await addLoomscopeHooks(9123);
+    const raw = await fs.readFile(settingsFile, "utf8");
+    expect(raw).not.toContain("localhost:5174/api/cc-hook");
+    const parsed = JSON.parse(raw) as {
+      hooks: {
+        PreToolUse: Array<{
+          matcher: string;
+          hooks: Array<{ type: string; command?: string; url?: string }>;
+        }>;
+      };
+    };
+    // Single consolidated entry — the command hook, no leftover http.
+    expect(parsed.hooks.PreToolUse).toHaveLength(1);
+    expect(parsed.hooks.PreToolUse[0].hooks).toHaveLength(1);
+    expect(parsed.hooks.PreToolUse[0].hooks[0].type).toBe("command");
+    expect(parsed.hooks.PreToolUse[0].hooks[0].command).toContain("hook.sh PreToolUse");
+    expect(parsed.hooks.PreToolUse[0].hooks[0].url).toBeUndefined();
   });
 
   it("scoped add: only touches the events listed in `events`, leaves others alone", async () => {
@@ -421,7 +470,7 @@ describe("buildPasteableSnippet", () => {
         string,
         Array<{
           matcher: string;
-          hooks: Array<{ type: string; url: string; headers?: Record<string, string> }>;
+          hooks: Array<{ type: string; command?: string; url?: string }>;
         }>
       >;
     };
@@ -430,11 +479,8 @@ describe("buildPasteableSnippet", () => {
       const matcherEntry = parsed.hooks[event][0];
       expect(matcherEntry.matcher).toBe("");
       expect(matcherEntry.hooks).toHaveLength(1);
-      expect(matcherEntry.hooks[0].url).toContain(`event=${event}`);
-      expect(matcherEntry.hooks[0].url).toContain(`localhost:${PORT}`);
-      expect(matcherEntry.hooks[0].headers?.["X-Loomscope-Secret"]).toBe(
-        "$LOOMSCOPE_SECRET",
-      );
+      expect(matcherEntry.hooks[0].type).toBe("command");
+      expect(matcherEntry.hooks[0].command).toContain(`hook.sh ${event}`);
     }
   });
 });
