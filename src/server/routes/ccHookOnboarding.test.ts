@@ -60,7 +60,7 @@ describe("GET /api/cc-hook-onboarding/status", () => {
     expect(body.settingsExists).toBe(false);
     expect(body.missing).toEqual([...HOOK_EVENTS_LIST]);
     expect(body.shellRcSnippet).toBe(`export LOOMSCOPE_SECRET=${SECRET}`);
-    expect(body.pasteableJson).toContain("X-Loomscope-Secret");
+    expect(body.pasteableJson).toContain("hook.sh");
   });
 
   it("reports configured events when our hooks are present (CC matcher schema)", async () => {
@@ -282,7 +282,7 @@ describe("POST /api/cc-hook-onboarding/rotate-secret", () => {
     };
     expect(body.shellRcSnippet).not.toBe(before.shellRcSnippet);
     expect(body.shellRcSnippet).toMatch(/^export LOOMSCOPE_SECRET=[a-f0-9]{64}$/);
-    expect(body.pasteableJson).toContain("X-Loomscope-Secret");
+    expect(body.pasteableJson).toContain("hook.sh");
     expect(Array.isArray(body.configured)).toBe(true);
   });
 

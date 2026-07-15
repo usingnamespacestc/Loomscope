@@ -13,6 +13,7 @@ import {
   getOrCreateSecret,
 } from "@/server/services/loomscopeSecret";
 import { installProcessSafetyNets } from "@/server/services/processSafetyNets";
+import { installHookScript } from "@/server/services/hookScript";
 
 async function main(): Promise<void> {
   // Install last-resort safety nets FIRST so any boot-time or runtime
@@ -37,6 +38,15 @@ async function main(): Promise<void> {
   // Prime the in-memory cache; routes use `getCurrentSecret` so a
   // mid-run rotate-secret takes effect without restart.
   const bootSecret = await getOrCreateSecret();
+  // v2.9: write/refresh the CC hook shim (services/hookScript) alongside
+  // the secret, so settings.json command hooks have their script on disk.
+  // Non-fatal — a missing shim just makes hooks silently no-op, which is
+  // the graceful design (no more "non-2xx" errors when Loomscope is off).
+  try {
+    await installHookScript();
+  } catch (err) {
+    console.warn("[loomscope] could not install CC hook shim:", err);
+  }
   // Re-export into our own process env (idempotent — overwrites any
   // stale value) so Loomscope-spawned CC subprocesses (via SDK
   // `query()` in SessionRegistry) inherit it automatically. Without

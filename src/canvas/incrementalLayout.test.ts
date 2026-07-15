@@ -87,10 +87,7 @@ describe("off-spine folding (v2.8)", () => {
 
   it("incrementalAppendLayout bails to null when an off-spine node exists", () => {
     const prevCf = makeChatFlow(linearChain(2));
-    const prev: PrevLayout = {
-      sig: chatFlowLayoutSignature(prevCf, undefined),
-      result: layoutChatFlow(prevCf, undefined),
-    };
+    const prev: PrevLayout = asPrev(prevCf);
     const newCf = makeChatFlow([
       ...linearChain(2),
       makeChatNode({ id: "bg", parentChatNodeId: "c1", offSpine: true }),

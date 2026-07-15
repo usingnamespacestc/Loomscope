@@ -29,6 +29,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { HOOK_EVENTS } from "@/server/services/hookEventBus";
+import { hookScriptPath, HOOK_SCRIPT_MARKER } from "@/server/services/hookScript";
 
 export const HOOK_EVENTS_LIST = [...HOOK_EVENTS] as readonly string[];
 
@@ -356,21 +357,25 @@ export function buildPasteableSnippet(loomscopePort: number): string {
  * future polish if we grow the hook set). */
 function buildMatcherEntry(
   eventName: string,
-  port: number,
+  _port: number,
 ): CcMatcherEntry {
   return {
     matcher: "",
-    hooks: [buildHookAction(eventName, port)],
+    hooks: [buildHookAction(eventName)],
   };
 }
 
-function buildHookAction(eventName: string, port: number): CcHookAction {
+function buildHookAction(eventName: string): CcHookAction {
+  // v2.9: graceful command hook (replaces the raw `type:"http"` hook,
+  // which surfaced "non-2xx = non-blocking error" whenever Loomscope was
+  // closed). The shim (services/hookScript) best-effort delivers to a
+  // local instance, resolves the target port ITSELF (env →
+  // ~/.loomscope/hook-port → 5180), and is a silent no-op when nothing
+  // is listening. Deliberately port-agnostic — no port baked into
+  // settings.json, so dev/prod switching never re-patches it.
   return {
-    type: "http",
-    url: `http://localhost:${port}/api/cc-hook?event=${eventName}`,
-    headers: { "X-Loomscope-Secret": "$LOOMSCOPE_SECRET" },
-    allowedEnvVars: ["LOOMSCOPE_SECRET"],
-    timeout: 5,
+    type: "command",
+    command: `${hookScriptPath()} ${eventName}`,
   };
 }
 
@@ -385,22 +390,35 @@ function buildHookAction(eventName: string, port: number): CcHookAction {
  *     `{ url: "...localhost:PORT/api/cc-hook..." }` — flat action at
  *     the matcher level, missing the `hooks` array CC requires.
  */
-function entryHasOurAction(entry: unknown, port: number): boolean {
+function entryHasOurAction(entry: unknown, _port: number): boolean {
   if (!entry || typeof entry !== "object") return false;
   // New shape: matcher entry wrapping a `hooks` array.
   const e = entry as { hooks?: unknown[] };
   if (Array.isArray(e.hooks)) {
-    return e.hooks.some((a) => actionHasOurUrl(a, port));
+    return e.hooks.some((a) => actionIsOurs(a));
   }
   // Old broken shape: action fields at the entry level.
-  return actionHasOurUrl(entry, port);
+  return actionIsOurs(entry);
 }
 
-function actionHasOurUrl(action: unknown, port: number): boolean {
+/**
+ * Is this hook action "ours"? Recognised port-agnostically:
+ *   - current: a command hook invoking our shim (services/hookScript).
+ *   - legacy: a `type:"http"` action whose url hits /api/cc-hook on ANY
+ *     port (incl. the old always-5174 fanout target). Matching any port
+ *     lets a patch cleanly REPLACE stale http/fanout entries with the
+ *     command hook instead of leaving duplicates.
+ */
+function actionIsOurs(action: unknown): boolean {
   if (!action || typeof action !== "object") return false;
-  const url = (action as { url?: unknown }).url;
-  if (typeof url !== "string") return false;
-  return url.includes(`localhost:${port}/api/cc-hook`);
+  const a = action as { url?: unknown; command?: unknown };
+  if (typeof a.command === "string" && a.command.includes(HOOK_SCRIPT_MARKER)) {
+    return true;
+  }
+  if (typeof a.url === "string" && a.url.includes("/api/cc-hook")) {
+    return true;
+  }
+  return false;
 }
 
 async function safeReadOrEmpty(
