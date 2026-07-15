@@ -1,9 +1,17 @@
 # r7 prod stack scripts
 
-Reference copies of the `~/loomscope-{up,down,status}.sh` scripts the
-author keeps on the r7 home server. They live here so the architecture
-they encode (fanout container + prod on 5180 + dev on 5181) is
-version-controlled alongside the code.
+Reference copies of the `~/loomscope-{up,down,status}.sh` scripts (plus
+`loomscope-target`) the author keeps on the r7 home server, version-
+controlled alongside the code.
+
+> **⚠️ 2026-07 — the cc-hook fanout container was removed.** CC hooks are
+> now graceful *command* hooks (`~/.loomscope/hook.sh`, see
+> `src/server/services/hookScript.ts`) that best-effort deliver to a
+> local instance and are a silent no-op when none is running — no more
+> "endpoint down" errors, and no resident middleware. The target instance
+> is chosen by `loomscope-target [prod|dev]` (writes
+> `~/.loomscope/hook-port`) or a per-terminal `$LOOMSCOPE_HOOK_PORT`.
+> The pre-migration fanout notes below are kept for history only.
 
 ## What changed from the original (pre-fanout)
 
