@@ -37,7 +37,7 @@ afterEach(async () => {
 
 describe("getHookStatus", () => {
   it("settingsExists=false when file is missing; all events missing", async () => {
-    const s = await getHookStatus(PORT);
+    const s = await getHookStatus();
     expect(s.settingsExists).toBe(false);
     expect(s.configured).toEqual([]);
     expect(s.missing).toEqual([...HOOK_EVENTS_LIST]);
@@ -84,7 +84,7 @@ describe("getHookStatus", () => {
         },
       }),
     );
-    const s = await getHookStatus(PORT);
+    const s = await getHookStatus();
     expect(s.configured.sort()).toEqual(["PostToolUse", "PreToolUse"]);
     expect(s.missing).not.toContain("PostToolUse");
     expect(s.missing).toContain("PostCompact");
@@ -108,20 +108,20 @@ describe("getHookStatus", () => {
         },
       }),
     );
-    const s = await getHookStatus(PORT);
+    const s = await getHookStatus();
     expect(s.configured).toEqual(["PreToolUse"]);
   });
 
   it("malformed JSON → malformed=true, no exception", async () => {
     await fs.writeFile(settingsFile, "{not-valid-json");
-    const s = await getHookStatus(PORT);
+    const s = await getHookStatus();
     expect(s.malformed).toBe(true);
   });
 });
 
 describe("addLoomscopeHooks", () => {
   it("creates settings.json with all 11 events in the CC matcher+hooks schema", async () => {
-    const status = await addLoomscopeHooks(PORT);
+    const status = await addLoomscopeHooks();
     expect(status.configured).toEqual([...HOOK_EVENTS_LIST]);
     expect(status.missing).toEqual([]);
 
@@ -155,7 +155,7 @@ describe("addLoomscopeHooks", () => {
         cleanupPeriodDays: 30,
       }),
     );
-    await addLoomscopeHooks(PORT);
+    await addLoomscopeHooks();
     const raw = await fs.readFile(settingsFile, "utf8");
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     expect(parsed.env).toEqual({ FOO: "bar" });
@@ -176,7 +176,7 @@ describe("addLoomscopeHooks", () => {
         },
       }),
     );
-    await addLoomscopeHooks(PORT);
+    await addLoomscopeHooks();
     const raw = await fs.readFile(settingsFile, "utf8");
     const parsed = JSON.parse(raw) as {
       hooks: {
@@ -198,8 +198,8 @@ describe("addLoomscopeHooks", () => {
   });
 
   it("idempotent — re-adding doesn't duplicate Loomscope entries (correct schema)", async () => {
-    await addLoomscopeHooks(PORT);
-    await addLoomscopeHooks(PORT);
+    await addLoomscopeHooks();
+    await addLoomscopeHooks();
     const raw = await fs.readFile(settingsFile, "utf8");
     const parsed = JSON.parse(raw) as {
       hooks: { PreToolUse: Array<{ matcher: string }> };
@@ -233,7 +233,7 @@ describe("addLoomscopeHooks", () => {
         },
       }),
     );
-    await addLoomscopeHooks(PORT);
+    await addLoomscopeHooks();
     const raw = await fs.readFile(settingsFile, "utf8");
     const parsed = JSON.parse(raw) as {
       hooks: Record<
@@ -277,7 +277,7 @@ describe("addLoomscopeHooks", () => {
       }),
     );
     // Add on a DIFFERENT port to prove the replacement is port-agnostic.
-    await addLoomscopeHooks(9123);
+    await addLoomscopeHooks();
     const raw = await fs.readFile(settingsFile, "utf8");
     expect(raw).not.toContain("localhost:5174/api/cc-hook");
     const parsed = JSON.parse(raw) as {
@@ -298,7 +298,7 @@ describe("addLoomscopeHooks", () => {
 
   it("scoped add: only touches the events listed in `events`, leaves others alone", async () => {
     // Start with no settings file. Add only PreToolUse.
-    const after = await addLoomscopeHooks(PORT, ["PreToolUse"]);
+    const after = await addLoomscopeHooks(["PreToolUse"]);
     expect(after.configured).toEqual(["PreToolUse"]);
     const otherEvents = HOOK_EVENTS_LIST.filter((e) => e !== "PreToolUse");
     for (const e of otherEvents) {
@@ -311,14 +311,14 @@ describe("addLoomscopeHooks", () => {
   });
 
   it("scoped add: empty events array → defaults to all (back-compat with legacy 'add all' button)", async () => {
-    const after = await addLoomscopeHooks(PORT, []);
+    const after = await addLoomscopeHooks([]);
     expect(after.missing).toEqual([]);
     expect(after.configured.length).toBe(HOOK_EVENTS_LIST.length);
   });
 
   it("refuses to write when existing file is malformed JSON", async () => {
     await fs.writeFile(settingsFile, "{not-valid-json");
-    const status = await addLoomscopeHooks(PORT);
+    const status = await addLoomscopeHooks();
     expect(status.malformed).toBe(true);
     // Original content unchanged
     const raw = await fs.readFile(settingsFile, "utf8");
@@ -360,7 +360,7 @@ describe("removeLoomscopeHooks", () => {
         },
       }),
     );
-    await removeLoomscopeHooks(PORT);
+    await removeLoomscopeHooks();
     const raw = await fs.readFile(settingsFile, "utf8");
     const parsed = JSON.parse(raw) as {
       env: Record<string, string>;
@@ -373,8 +373,8 @@ describe("removeLoomscopeHooks", () => {
   });
 
   it("removes the empty `hooks` key when nothing remains", async () => {
-    await addLoomscopeHooks(PORT);
-    await removeLoomscopeHooks(PORT);
+    await addLoomscopeHooks();
+    await removeLoomscopeHooks();
     const raw = await fs.readFile(settingsFile, "utf8");
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     expect(parsed.hooks).toBeUndefined();
@@ -383,7 +383,7 @@ describe("removeLoomscopeHooks", () => {
   it("idempotent on a file with no Loomscope entries", async () => {
     await fs.writeFile(settingsFile, JSON.stringify({ env: { X: "y" } }));
     const before = await fs.readFile(settingsFile, "utf8");
-    await removeLoomscopeHooks(PORT);
+    await removeLoomscopeHooks();
     const after = await fs.readFile(settingsFile, "utf8");
     // The atomic rewrite re-formats with 2-space indent, so byte-
     // equality isn't guaranteed; structural match is.
@@ -392,9 +392,9 @@ describe("removeLoomscopeHooks", () => {
 
   it("scoped remove: only strips listed events, others stay configured", async () => {
     // Start with all 11 configured.
-    await addLoomscopeHooks(PORT);
+    await addLoomscopeHooks();
     // Remove just PreToolUse + SessionEnd.
-    const after = await removeLoomscopeHooks(PORT, ["PreToolUse", "SessionEnd"]);
+    const after = await removeLoomscopeHooks(["PreToolUse", "SessionEnd"]);
     expect(after.configured).not.toContain("PreToolUse");
     expect(after.configured).not.toContain("SessionEnd");
     expect(after.configured).toContain("PostToolUse");
@@ -402,7 +402,7 @@ describe("removeLoomscopeHooks", () => {
   });
 
   it("no-op + non-throwing when settings.json doesn't exist", async () => {
-    await expect(removeLoomscopeHooks(PORT)).resolves.toMatchObject({
+    await expect(removeLoomscopeHooks()).resolves.toMatchObject({
       settingsExists: false,
     });
   });
@@ -411,18 +411,18 @@ describe("removeLoomscopeHooks", () => {
 describe("getConfiguredHookEventsSync (Option B, #157)", () => {
   it("returns null when settings.json is missing", () => {
     // beforeEach points at a path that doesn't exist yet.
-    const result = getConfiguredHookEventsSync(PORT);
+    const result = getConfiguredHookEventsSync();
     expect(result).toBeNull();
   });
 
   it("returns null on malformed JSON", async () => {
     await fs.writeFile(settingsFile, "{not json", "utf8");
-    expect(getConfiguredHookEventsSync(PORT)).toBeNull();
+    expect(getConfiguredHookEventsSync()).toBeNull();
   });
 
   it("returns empty Set when settings.json exists but has no hook block", async () => {
     await fs.writeFile(settingsFile, JSON.stringify({ other: "key" }), "utf8");
-    const result = getConfiguredHookEventsSync(PORT);
+    const result = getConfiguredHookEventsSync();
     expect(result).not.toBeNull();
     expect(result?.size).toBe(0);
   });
@@ -430,8 +430,8 @@ describe("getConfiguredHookEventsSync (Option B, #157)", () => {
   it("returns exact set of configured events after addLoomscopeHooks subset", async () => {
     // Add only 2 of the events.
     const subset = [HOOK_EVENTS_LIST[0], HOOK_EVENTS_LIST[3]];
-    await addLoomscopeHooks(PORT, subset);
-    const result = getConfiguredHookEventsSync(PORT);
+    await addLoomscopeHooks(subset);
+    const result = getConfiguredHookEventsSync();
     expect(result).not.toBeNull();
     expect([...(result as Set<string>)].sort()).toEqual([...subset].sort());
   });
@@ -448,14 +448,14 @@ describe("getConfiguredHookEventsSync (Option B, #157)", () => {
       }),
       "utf8",
     );
-    const result = getConfiguredHookEventsSync(PORT);
+    const result = getConfiguredHookEventsSync();
     expect(result?.size).toBe(0);
   });
 
   it("matches getHookStatus.configured exactly when both run on same file", async () => {
-    await addLoomscopeHooks(PORT, [HOOK_EVENTS_LIST[1], HOOK_EVENTS_LIST[5]]);
-    const sync = getConfiguredHookEventsSync(PORT);
-    const async = await getHookStatus(PORT);
+    await addLoomscopeHooks([HOOK_EVENTS_LIST[1], HOOK_EVENTS_LIST[5]]);
+    const sync = getConfiguredHookEventsSync();
+    const async = await getHookStatus();
     expect([...(sync as Set<string>)].sort()).toEqual(
       [...async.configured].sort(),
     );
@@ -464,7 +464,7 @@ describe("getConfiguredHookEventsSync (Option B, #157)", () => {
 
 describe("buildPasteableSnippet", () => {
   it("produces a valid CC-shaped JSON snippet covering all 11 events", () => {
-    const snippet = buildPasteableSnippet(PORT);
+    const snippet = buildPasteableSnippet();
     const parsed = JSON.parse(snippet) as {
       hooks: Record<
         string,

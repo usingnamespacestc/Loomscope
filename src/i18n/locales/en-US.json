@@ -468,7 +468,14 @@
       "btn_hide_snippet": "Hide manual JSON snippet",
       "snippet_label": "settings.json hooks block (merge into ~/.claude/settings.json)",
       "copy": "📋 Copy",
-      "copied": "✓ Copied"
+      "copied": "✓ Copied",
+      "section_target": "Live hook target",
+      "target_description": "Which running Loomscope instance the CC command hook delivers to (~/.loomscope/hook-port). Aligned automatically at startup, but you can force it here.",
+      "target_this": "Live hooks → :{{port}} (this instance)",
+      "target_other": "Live hooks → :{{port}} (another instance)",
+      "target_default": "Live hooks → :5180 (default)",
+      "btn_route_here": "Route live hooks to this instance",
+      "btn_routing": "Routing…"
     },
     "deferral": {
       "window_5h": "5h quota",

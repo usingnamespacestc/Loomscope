@@ -117,6 +117,7 @@ interface HookStatus {
 const STATUS_URL = "/api/cc-hook-onboarding/status";
 const PATCH_URL = "/api/cc-hook-onboarding/patch";
 const ROTATE_URL = "/api/cc-hook-onboarding/rotate-secret";
+const HOOK_TARGET_URL = "/api/cc-hook-onboarding/hook-target";
 
 // All 11 CC hook events Loomscope wires up. Order is the same as the
 // server-side `HOOK_EVENTS` constant so the per-row check list is
@@ -292,6 +293,8 @@ function HooksPanel() {
           </div>
         )}
       </section>
+
+      <HookTargetSection />
 
       <section className="space-y-2">
         <h3 className="text-[13px] font-semibold text-gray-800">
@@ -1241,6 +1244,106 @@ function formatRuleAge(epochMs: number): string {
   if (delta < 3_600_000) return `${Math.floor(delta / 60_000)}m ago`;
   if (delta < 86_400_000) return `${Math.floor(delta / 3_600_000)}h ago`;
   return `${Math.floor(delta / 86_400_000)}d ago`;
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Live hook target (feat/hook-target-align). Surfaces which running
+// instance the CC command-hook shim delivers to (~/.loomscope/
+// hook-port) and lets the user force it at this instance. The shim is
+// port-agnostic; this file is the single source of truth for the
+// target. Boot auto-aligns, but multi-instance (prod+dev) setups need
+// an explicit switch. Self-contained GET/POST lifecycle.
+// ────────────────────────────────────────────────────────────────────
+interface HookTargetInfo {
+  target: number | null;
+  thisPort: number;
+  isThisInstance: boolean;
+}
+
+function HookTargetSection() {
+  const { t } = useTranslation();
+  const [info, setInfo] = useState<HookTargetInfo | null>(null);
+  const [working, setWorking] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch(HOOK_TARGET_URL, { credentials: "same-origin" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setInfo((await res.json()) as HookTargetInfo);
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const routeHere = async () => {
+    if (!info) return;
+    setWorking(true);
+    setErr(null);
+    try {
+      const res = await apiFetch(HOOK_TARGET_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ port: info.thisPort }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const label = !info
+    ? ""
+    : info.target === null
+      ? t("settings.hooks.target_default")
+      : info.isThisInstance
+        ? t("settings.hooks.target_this", { port: info.target })
+        : t("settings.hooks.target_other", { port: info.target });
+
+  return (
+    <section data-testid="settings-hook-target" className="space-y-2">
+      <h3 className="text-[13px] font-semibold text-gray-800">
+        {t("settings.hooks.section_target")}
+      </h3>
+      <p className="text-gray-500">{t("settings.hooks.target_description")}</p>
+      <div className="flex items-center gap-2">
+        <span
+          data-testid="settings-hook-target-label"
+          className={[
+            "font-mono text-[12px]",
+            info?.isThisInstance ? "text-emerald-700" : "text-gray-700",
+          ].join(" ")}
+        >
+          {label}
+        </span>
+      </div>
+      {info && !info.isThisInstance && (
+        <button
+          type="button"
+          onClick={() => void routeHere()}
+          disabled={working}
+          data-testid="settings-hook-target-route-here"
+          className="rounded bg-blue-500 px-3 py-1.5 text-[12px] text-white hover:bg-blue-600 disabled:bg-blue-300"
+        >
+          {working
+            ? t("settings.hooks.btn_routing")
+            : t("settings.hooks.btn_route_here")}
+        </button>
+      )}
+      {err && (
+        <div className="text-[11px] italic text-rose-600">✗ {err}</div>
+      )}
+    </section>
+  );
 }
 
 // ────────────────────────────────────────────────────────────────────

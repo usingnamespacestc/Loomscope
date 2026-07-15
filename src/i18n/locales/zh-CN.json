@@ -468,7 +468,14 @@
       "btn_hide_snippet": "收起手动配置 JSON",
       "snippet_label": "settings.json hooks 段（合并到 ~/.claude/settings.json）",
       "copy": "📋 复制",
-      "copied": "✓ 已复制"
+      "copied": "✓ 已复制",
+      "section_target": "实时 hook 目标",
+      "target_description": "CC command hook 实际投递到哪个正在运行的 Loomscope 实例(~/.loomscope/hook-port)。启动时自动对齐,也可在此强制指定。",
+      "target_this": "实时 hook → :{{port}}(本实例)",
+      "target_other": "实时 hook → :{{port}}(另一实例)",
+      "target_default": "实时 hook → :5180(默认)",
+      "btn_route_here": "把实时 hook 指向本实例",
+      "btn_routing": "切换中…"
     },
     "deferral": {
       "window_5h": "5h 配额",

@@ -363,7 +363,7 @@ function buildSdkHooksMap(opts: {
     opts.loomscopePort !== undefined &&
     opts.enableHookHttpPath !== false
   ) {
-    const fromMatrix = getConfiguredHookEventsSync(opts.loomscopePort);
+    const fromMatrix = getConfiguredHookEventsSync();
     if (fromMatrix && fromMatrix.size > 0) enabled = fromMatrix;
   }
   const map: Record<string, unknown> = {};

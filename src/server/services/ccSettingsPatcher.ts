@@ -114,7 +114,7 @@ export interface HookStatus {
  * configured / missing. Also exposes whether the file exists at all
  * (different UX: "first-time CC user" vs "existing user without us").
  */
-export async function getHookStatus(loomscopePort: number): Promise<HookStatus> {
+export async function getHookStatus(): Promise<HookStatus> {
   const p = settingsPath();
   let raw: string;
   try {
@@ -146,10 +146,7 @@ export async function getHookStatus(loomscopePort: number): Promise<HookStatus> 
   const configured: string[] = [];
   for (const event of HOOK_EVENTS_LIST) {
     const entries = hooks[event];
-    if (
-      Array.isArray(entries) &&
-      entries.some((e) => entryHasOurAction(e, loomscopePort))
-    ) {
+    if (Array.isArray(entries) && entries.some((e) => entryHasOurAction(e))) {
       configured.push(event);
     }
   }
@@ -178,9 +175,7 @@ export async function getHookStatus(loomscopePort: number): Promise<HookStatus> 
  * 解析失败 / I/O 错返回 null → caller fallback all-on，避免首次用户
  * 静默掉所有 SDK hooks。
  */
-export function getConfiguredHookEventsSync(
-  loomscopePort: number,
-): Set<string> | null {
+export function getConfiguredHookEventsSync(): Set<string> | null {
   const p = settingsPath();
   let raw: string;
   try {
@@ -198,10 +193,7 @@ export function getConfiguredHookEventsSync(
   const configured = new Set<string>();
   for (const event of HOOK_EVENTS_LIST) {
     const entries = hooks[event];
-    if (
-      Array.isArray(entries) &&
-      entries.some((e) => entryHasOurAction(e, loomscopePort))
-    ) {
+    if (Array.isArray(entries) && entries.some((e) => entryHasOurAction(e))) {
       configured.add(event);
     }
   }
@@ -228,7 +220,6 @@ export function getConfiguredHookEventsSync(
  * undefined for back-compat.
  */
 export async function addLoomscopeHooks(
-  loomscopePort: number,
   events?: readonly string[],
 ): Promise<HookStatus> {
   const p = settingsPath();
@@ -263,15 +254,15 @@ export async function addLoomscopeHooks(
     // the same event name) stay untouched.
     // 中: 把所有"我们的"entry 都剔掉（不管新格式还是老错格式），
     // 然后追加一个全新正确格式的 entry。第三方的不动。
-    const cleaned = existing.filter((e) => !entryHasOurAction(e, loomscopePort));
-    hooks[event] = [...cleaned, buildMatcherEntry(event, loomscopePort)];
+    const cleaned = existing.filter((e) => !entryHasOurAction(e));
+    hooks[event] = [...cleaned, buildMatcherEntry(event)];
   }
   // Cast back to CcMatcherEntry[] — entries we wrote are correct
   // shape; entries we left untouched are user-owned and we don't
   // type-narrow them here.
   settings.hooks = hooks as Record<string, CcMatcherEntry[]>;
   await atomicWriteSettings(p, settings);
-  return getHookStatus(loomscopePort);
+  return getHookStatus();
 }
 
 /**
@@ -289,7 +280,6 @@ export async function addLoomscopeHooks(
  * events are touched.
  */
 export async function removeLoomscopeHooks(
-  loomscopePort: number,
   events?: readonly string[],
 ): Promise<HookStatus> {
   const p = settingsPath();
@@ -297,7 +287,7 @@ export async function removeLoomscopeHooks(
   if (raw === null) {
     // No file → nothing to remove. Nothing to write either; just
     // report the current (empty) status.
-    return getHookStatus(loomscopePort);
+    return getHookStatus();
   }
   if (parsed === null) {
     return {
@@ -316,9 +306,7 @@ export async function removeLoomscopeHooks(
       : HOOK_EVENTS_LIST;
   for (const event of targetEvents) {
     const filtered = Array.isArray(hooks[event])
-      ? (hooks[event] as unknown[]).filter(
-          (e) => !entryHasOurAction(e, loomscopePort),
-        )
+      ? (hooks[event] as unknown[]).filter((e) => !entryHasOurAction(e))
       : [];
     if (filtered.length === 0) {
       delete hooks[event];
@@ -332,7 +320,7 @@ export async function removeLoomscopeHooks(
     settings.hooks = hooks as Record<string, CcMatcherEntry[]>;
   }
   await atomicWriteSettings(p, settings);
-  return getHookStatus(loomscopePort);
+  return getHookStatus();
 }
 
 /**
@@ -341,10 +329,10 @@ export async function removeLoomscopeHooks(
  * `$LOOMSCOPE_SECRET` so the user's CC sees the env var via the
  * `allowedEnvVars` whitelist and substitutes at fire time.
  */
-export function buildPasteableSnippet(loomscopePort: number): string {
+export function buildPasteableSnippet(): string {
   const hooks: Record<string, CcMatcherEntry[]> = {};
   for (const event of HOOK_EVENTS_LIST) {
-    hooks[event] = [buildMatcherEntry(event, loomscopePort)];
+    hooks[event] = [buildMatcherEntry(event)];
   }
   return JSON.stringify({ hooks }, null, 2);
 }
@@ -355,10 +343,7 @@ export function buildPasteableSnippet(loomscopePort: number): string {
  * pointing at our hook endpoint. matcher="" matches every tool
  * (sufficient for our 11 tracked events; per-tool filtering is a
  * future polish if we grow the hook set). */
-function buildMatcherEntry(
-  eventName: string,
-  _port: number,
-): CcMatcherEntry {
+function buildMatcherEntry(eventName: string): CcMatcherEntry {
   return {
     matcher: "",
     hooks: [buildHookAction(eventName)],
@@ -390,7 +375,7 @@ function buildHookAction(eventName: string): CcHookAction {
  *     `{ url: "...localhost:PORT/api/cc-hook..." }` — flat action at
  *     the matcher level, missing the `hooks` array CC requires.
  */
-function entryHasOurAction(entry: unknown, _port: number): boolean {
+function entryHasOurAction(entry: unknown): boolean {
   if (!entry || typeof entry !== "object") return false;
   // New shape: matcher entry wrapping a `hooks` array.
   const e = entry as { hooks?: unknown[] };
