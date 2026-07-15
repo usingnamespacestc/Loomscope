@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Switch which local Loomscope instance CC's command hooks deliver to,
+# by writing ~/.loomscope/hook-port (read by ~/.loomscope/hook.sh, which
+# the graceful command hooks call). No resident middleware — this just
+# flips a one-line file. A per-terminal override is also available:
+# `export LOOMSCOPE_HOOK_PORT=5181` (wins over this file).
+#
+# Usage:
+#   loomscope-target            # show current target
+#   loomscope-target prod       # → :5180
+#   loomscope-target dev        # → :5181
+#   loomscope-target 5199       # → :5199 (arbitrary port)
+#   loomscope-target clear      # remove the override (back to :5180 default)
+
+set -euo pipefail
+F="$HOME/.loomscope/hook-port"
+
+set_port() { mkdir -p "$(dirname "$F")"; printf '%s\n' "$1" > "$F"; echo "CC hooks → :$1"; }
+
+case "${1:-show}" in
+  prod)  set_port 5180 ;;
+  dev)   set_port 5181 ;;
+  clear) rm -f "$F"; echo "cleared → default :5180" ;;
+  show)
+    if [ -f "$F" ]; then echo "CC hooks → :$(cat "$F")"
+    else echo "CC hooks → :5180 (default; no override)"; fi ;;
+  *)
+    if printf '%s' "$1" | grep -qE '^[0-9]+$'; then set_port "$1"
+    else echo "usage: loomscope-target [prod|dev|<port>|show|clear]" >&2; exit 1; fi ;;
+esac

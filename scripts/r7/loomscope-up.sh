@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# r7 prod stack up. Brings up the fanout container (port 5174) + the
-# main Loomscope server on port 5180. Idempotent.
+# r7 prod stack up. Brings up the main Loomscope server on port 5180.
+# Idempotent.
 #
 # Invoked from the Mac via:
 #   ssh -t -L 5180:localhost:5180 r7 'bash ~/loomscope-up.sh'
 #
-# Why 5180 (not 5174): the fanout container now occupies 5174 on the
-# host so CC's settings.json never has to change between prod-only and
-# prod+dev setups. Mac tunnels straight to the prod server's 5180.
+# The cc-hook fanout container is GONE as of the graceful command-hook
+# migration: CC hooks now go straight to a local instance via
+# ~/.loomscope/hook.sh, which resolves the target port itself
+# ($LOOMSCOPE_HOOK_PORT → ~/.loomscope/hook-port → 5180) and is a silent
+# no-op when nothing is listening. See src/server/services/hookScript.
+# Dev live-testing: `loomscope-target dev` points hooks at :5181.
 #
 # Architecture:
-#   Mac SSH-L:5180 ────────▶ r7:5180  (prod Loomscope, bare node)
-#   CC ──hooks──▶ r7:5174 fanout container ─▶ r7:5180 (prod) + r7:5181 (dev)
+#   Mac SSH-L:5180 ─────▶ r7:5180  (prod Loomscope, bare node)
+#   CC ─command hook (~/.loomscope/hook.sh)─▶ r7:5180  (or :5181 via loomscope-target)
 
 set -euo pipefail
 export NVM_DIR="$HOME/.nvm"
@@ -28,26 +31,12 @@ if [ ! -f "$HOME/.loomscope/secret" ]; then
 fi
 export LOOMSCOPE_SECRET="$(cat "$HOME/.loomscope/secret")"
 
-# --- 1. fanout container ----------------------------------------------------
-if curl -sf http://localhost:5174/api/health >/dev/null 2>&1; then
-  echo "fanout: already up on :5174"
-else
-  echo "fanout: starting via docker compose ..."
-  cd "$REPO_DIR"
-  docker compose up -d --build fanout
-  for i in $(seq 1 30); do
-    curl -sf http://localhost:5174/api/health >/dev/null 2>&1 && break
-    sleep 1
-  done
-  if curl -sf http://localhost:5174/api/health >/dev/null 2>&1; then
-    echo "fanout: up"
-  else
-    echo "fanout: FAILED — docker compose logs fanout" >&2
-    exit 1
-  fi
-fi
+# Mark Loomscope-spawned sessions entrypoint=cli so terminal `claude
+# --resume` lists them (SDK-spawned default sdk-cli is hidden). Only
+# affects the entrypoint tag, not billing.
+export LOOMSCOPE_CC_ENTRYPOINT_OVERRIDE="cli"
 
-# --- 2. prod loomscope server ----------------------------------------------
+# --- prod loomscope server ----------------------------------------------------
 if curl -sf "http://localhost:${PROD_PORT}/api/health" >/dev/null 2>&1; then
   echo "prod: already up on :${PROD_PORT}"
 else
@@ -71,15 +60,14 @@ fi
 cat <<EOF
 
 ────────────────────────────────────────
-Prod stack up.
+Prod up.
 
-  fanout    :5174  (docker:loom-fanout)
   prod      :${PROD_PORT}  (bare node)
 
 Open http://localhost:${PROD_PORT} on your Mac (tunneled).
-CC hooks go through localhost:5174 → fan to prod + dev (if dev is up).
+CC hooks: ~/.loomscope/hook.sh → :${PROD_PORT}  (switch with \`loomscope-target dev\`).
 
-Ctrl-C closes the tunnel; everything stays up on r7.
+Ctrl-C closes the tunnel; prod stays up on r7.
 ────────────────────────────────────────
 EOF
 exec sleep infinity

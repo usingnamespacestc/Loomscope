@@ -12,11 +12,13 @@ import path from "node:path";
 // production both are served from the same Hono process and proxying
 // is unnecessary (v1.0+).
 //
-// Why dev sits on 5181 (not 5174): the cc-hook fanout container now
-// occupies 5174 (see ../docker-compose.yml) and forwards to prod (5180)
-// + dev (5181). Hardcoding the dev backend port here keeps Vite's
+// Why dev sits on 5181 (not the legacy 5174): historically the cc-hook
+// fanout container occupied 5174. The fanout is gone (graceful command
+// hooks now target instances directly — see
+// src/server/services/hookScript), but dev stays on 5181 to avoid
+// renumber churn. Hardcoding the dev backend port here keeps Vite's
 // proxy single-source, matching the dev:server -p flag in package.json.
-// 中: 5174 给 fanout 容器,dev backend 挪到 5181;vite proxy 跟上。
+// 中: fanout 已移除,但 dev 仍留 5181 避免重编号;vite proxy 跟上。
 export default defineConfig({
   plugins: [react()],
   resolve: {
