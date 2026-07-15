@@ -14,6 +14,7 @@ import {
 } from "@/server/services/loomscopeSecret";
 import { installProcessSafetyNets } from "@/server/services/processSafetyNets";
 import { installHookScript } from "@/server/services/hookScript";
+import { alignHookPort } from "@/server/services/hookTarget";
 
 async function main(): Promise<void> {
   // Install last-resort safety nets FIRST so any boot-time or runtime
@@ -87,6 +88,12 @@ async function main(): Promise<void> {
     console.log(
       `[loomscope] backend listening at http://${info.address}:${info.port}  (rootDir=${cli.rootDir})`,
     );
+    // Auto-align the CC hook shim's target at boot, once we're
+    // LISTENING so the liveness probe of OTHER ports is meaningful:
+    // claim ~/.loomscope/hook-port when it's unset / stale (dead),
+    // but never steal it from another live instance. Non-fatal —
+    // alignHookPort swallows its own errors.
+    void alignHookPort(cli.port, { log: (m) => console.log(m) });
     if (staticDir) {
       console.log(`[loomscope] serving frontend bundle from ${staticDir}`);
     } else {

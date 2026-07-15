@@ -16,11 +16,17 @@ import {
   getHookStatus,
   removeLoomscopeHooks,
 } from "@/server/services/ccSettingsPatcher";
+import {
+  readHookPortTarget,
+  writeHookPortTarget,
+} from "@/server/services/hookTarget";
 import { rotateSecret } from "@/server/services/loomscopeSecret";
 
 export interface CcHookOnboardingRouteOptions {
-  /** Loomscope port. Used to construct hook URLs the patcher writes
-   * into settings.json + identify our existing entries on read. */
+  /** This instance's Loomscope port. The command hook + our detection
+   * are port-agnostic, so it's NOT passed to the patcher anymore — but
+   * it's still THIS instance's identity for the hook-target endpoints
+   * (`writeHookPortTarget(opts.port)` on add + GET/POST /hook-target). */
   port: number;
   /** Accessor returning the current secret. Mirrors the ccHook route
    * pattern so a mid-run `rotateSecret()` is visible immediately. */
@@ -33,7 +39,7 @@ export function ccHookOnboardingRouter(opts: CcHookOnboardingRouteOptions) {
   // GET /api/cc-hook-onboarding/status
   app.get("/status", async (c) => {
     try {
-      const status = await getHookStatus(opts.port);
+      const status = await getHookStatus();
       return c.json({
         ...status,
         // Shell-rc snippet the frontend renders for copy. The secret
@@ -42,7 +48,7 @@ export function ccHookOnboardingRouter(opts: CcHookOnboardingRouteOptions) {
         // We surface a ready-to-paste line rather than just the
         // value so users don't have to know the export syntax.
         shellRcSnippet: `export LOOMSCOPE_SECRET=${opts.getHookSecret()}`,
-        pasteableJson: buildPasteableSnippet(opts.port),
+        pasteableJson: buildPasteableSnippet(),
       });
     } catch (err) {
       return c.json(
@@ -66,11 +72,11 @@ export function ccHookOnboardingRouter(opts: CcHookOnboardingRouteOptions) {
   app.post("/rotate-secret", async (c) => {
     try {
       await rotateSecret();
-      const status = await getHookStatus(opts.port);
+      const status = await getHookStatus();
       return c.json({
         ...status,
         shellRcSnippet: `export LOOMSCOPE_SECRET=${opts.getHookSecret()}`,
-        pasteableJson: buildPasteableSnippet(opts.port),
+        pasteableJson: buildPasteableSnippet(),
       });
     } catch (err) {
       return c.json(
@@ -103,8 +109,8 @@ export function ccHookOnboardingRouter(opts: CcHookOnboardingRouteOptions) {
       try {
         const status =
           mode === "add"
-            ? await addLoomscopeHooks(opts.port, events)
-            : await removeLoomscopeHooks(opts.port, events);
+            ? await addLoomscopeHooks(events)
+            : await removeLoomscopeHooks(events);
         if (status.malformed) {
           return c.json(
             {
@@ -114,11 +120,57 @@ export function ccHookOnboardingRouter(opts: CcHookOnboardingRouteOptions) {
             409,
           );
         }
+        // A successful `add` from THIS instance is an explicit signal
+        // to route live hooks here — claim the shim target so the
+        // command hook delivers to us (not a stale / other port).
+        if (mode === "add") {
+          await writeHookPortTarget(opts.port);
+        }
         return c.json(status);
       } catch (err) {
         return c.json(
           {
             error: "patch failed",
+            detail: err instanceof Error ? err.message : String(err),
+          },
+          500,
+        );
+      }
+    },
+  );
+
+  // GET /api/cc-hook-onboarding/hook-target — read the current shim
+  // target (~/.loomscope/hook-port) + whether it points at THIS
+  // instance. `target` is null when unset (shim falls back to :5180).
+  app.get("/hook-target", async (c) => {
+    const target = await readHookPortTarget();
+    return c.json({
+      target,
+      thisPort: opts.port,
+      isThisInstance: target === opts.port,
+    });
+  });
+
+  // POST /api/cc-hook-onboarding/hook-target
+  //   body: { port: number }
+  // Explicitly point the shim target at `port`. Goes through the same
+  // CSRF/secret middleware as the other onboarding POSTs (the whole
+  // namespace left the bypass list in v2.6).
+  app.post(
+    "/hook-target",
+    zValidator(
+      "json",
+      z.object({ port: z.number().int().positive().max(65535) }),
+    ),
+    async (c) => {
+      const { port } = c.req.valid("json");
+      try {
+        await writeHookPortTarget(port);
+        return c.json({ ok: true, target: port });
+      } catch (err) {
+        return c.json(
+          {
+            error: "failed to write hook target",
             detail: err instanceof Error ? err.message : String(err),
           },
           500,
