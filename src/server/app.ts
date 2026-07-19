@@ -15,6 +15,7 @@ import pkg from "../../package.json" with { type: "json" };
 
 import { corsMiddleware } from "@/server/middleware/cors";
 import { csrfMiddleware } from "@/server/middleware/csrf";
+import { interactiveGate } from "@/server/middleware/interactiveGate";
 import { ccHookRouter } from "@/server/routes/ccHook";
 import { ccHookOnboardingRouter } from "@/server/routes/ccHookOnboarding";
 import { forkRouter } from "@/server/routes/fork";
@@ -72,6 +73,13 @@ export interface AppOptions {
   // turn endpoints deterministically.
   registry?: SessionRegistry;
   allowedOrigin: string; // e.g. http://localhost:5174
+  /** v2.9: when BOTH are set, enforce the server-side interactive
+   *  write-gate for public (Cloudflare-proxied) mutations — the header
+   *  Cloudflare stamps with the mTLS result + its required value. Unset
+   *  = gate off (default private/localhost deployment unchanged). See
+   *  middleware/interactiveGate + docs/interactive-cert-gate.md. */
+  interactiveCertHeader?: string;
+  interactiveCertValue?: string;
   // v∞.0 PR 1: per-installation secret CC hook fires must carry in
   // `X-Loomscope-Secret`. Boot script generates / loads via
   // `getOrCreateSecret()`. Required because the CSRF bypass for the
@@ -101,6 +109,17 @@ export function createApp(opts: AppOptions) {
   const app = new Hono();
   app.use("*", corsMiddleware(opts.allowedOrigin));
   app.use("*", csrfMiddleware(opts.csrfToken));
+  // Server-side "read-only unless a device cert is verified" gate for
+  // PUBLIC mutations. No-op unless configured; exempts /api/cc-hook and
+  // never gates reads or local (non-Cloudflare) requests. Must precede
+  // the route mounts. See docs/interactive-cert-gate.md.
+  app.use(
+    "*",
+    interactiveGate({
+      certHeader: opts.interactiveCertHeader,
+      certValue: opts.interactiveCertValue,
+    }),
+  );
 
   // v∞.0 PR 2: idempotent — bridges hookEventBus → sseHub so CC
   // hook fires reach SSE-subscribed browser clients.
