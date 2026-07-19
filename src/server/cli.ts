@@ -82,6 +82,10 @@ async function main(): Promise<void> {
     allowedOrigin,
     hookSecret: getCurrentSecret,
     staticDir,
+    // Interactive write-gate (off unless both are set). See
+    // docs/interactive-cert-gate.md.
+    interactiveCertHeader: process.env.LOOMSCOPE_INTERACTIVE_CERT_HEADER,
+    interactiveCertValue: process.env.LOOMSCOPE_INTERACTIVE_CERT_VALUE,
   });
 
   serve({ fetch: app.fetch, port: cli.port, hostname: cli.bind }, (info) => {
